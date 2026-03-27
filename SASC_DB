@@ -1,0 +1,157 @@
+CREATE DATABASE SASC_DB;
+
+-- Criar chave mestra
+CREATE MASTER KEY ENCRYPTION BY PASSWORD = 'SenhaForte123!';
+
+-- Criar certificado
+CREATE CERTIFICATE CertificadoSistema
+WITH SUBJECT = 'Protecao de Dados';
+
+-- Criar chave simétrica
+CREATE SYMMETRIC KEY ChaveSimetrica
+WITH ALGORITHM = AES_256
+ENCRYPTION BY CERTIFICATE CertificadoSistema;
+
+CREATE TABLE Usuarios (
+    Id INT PRIMARY KEY IDENTITY,
+    Nome VARCHAR(50),
+    Login VARCHAR(50),
+    Senha VARBINARY(MAX),
+    Perfil VARCHAR(20)
+);
+
+CREATE TABLE Equipamentos (
+    Id INT PRIMARY KEY IDENTITY,
+    NomeEquipamento VARCHAR(50),
+    Status VARCHAR(20),
+    Localizacao VARCHAR(50)
+);
+
+CREATE TABLE Sensores (
+    Id INT PRIMARY KEY IDENTITY,
+    NomeSensor VARCHAR(50),
+    Tipo VARCHAR(30),
+    Localizacao VARCHAR(50),
+    IdEquipamento INT,
+    FOREIGN KEY (IdEquipamento) REFERENCES Equipamentos(Id)
+);
+
+CREATE TABLE Leituras (
+    Id INT PRIMARY KEY IDENTITY,
+    IdSensor INT,
+    Valor VARBINARY(MAX),
+    DataLeitura DATETIME,
+    FOREIGN KEY (IdSensor) REFERENCES Sensores(Id)
+);
+
+OPEN SYMMETRIC KEY ChaveSimetrica
+DECRYPTION BY CERTIFICATE CertificadoSistema;
+
+INSERT INTO Usuarios (Nome, Login, Senha, Perfil)
+VALUES (
+    'Admin',
+    'admin',
+    EncryptByKey(Key_GUID('ChaveSimetrica'), '1234'),
+    'Admin'
+);
+
+CLOSE SYMMETRIC KEY ChaveSimetrica;
+
+OPEN SYMMETRIC KEY ChaveSimetrica
+DECRYPTION BY CERTIFICATE CertificadoSistema;
+
+INSERT INTO Leituras (IdSensor, Valor, DataLeitura)
+VALUES (
+    1,
+    EncryptByKey(Key_GUID('ChaveSimetrica'), CAST(30.5 AS VARCHAR)),
+    GETDATE()
+);
+
+CLOSE SYMMETRIC KEY ChaveSimetrica;
+
+OPEN SYMMETRIC KEY ChaveSimetrica
+DECRYPTION BY CERTIFICATE CertificadoSistema;
+
+SELECT 
+    Id,
+    CONVERT(VARCHAR, DecryptByKey(Senha)) AS Senha,
+    Nome,
+    Perfil
+FROM Usuarios;
+
+CLOSE SYMMETRIC KEY ChaveSimetrica;
+
+-- Criar roles
+CREATE ROLE operador_role;
+CREATE ROLE admin_role;
+
+-- Permissões operador
+GRANT INSERT ON Leituras TO operador_role;
+GRANT SELECT ON Sensores TO operador_role;
+
+-- Permissões admin
+GRANT CONTROL ON DATABASE::AutomacaoSegura TO admin_role;
+
+CREATE LOGIN operadorLogin WITH PASSWORD = '1234';
+CREATE USER operadorUser FOR LOGIN operadorLogin;
+ALTER ROLE operador_role ADD MEMBER operadorUser;
+
+CREATE LOGIN adminLogin WITH PASSWORD = '1234';
+CREATE USER adminUser FOR LOGIN adminLogin;
+ALTER ROLE admin_role ADD MEMBER adminUser;
+
+CREATE PROCEDURE InserirSensor
+    @Nome VARCHAR(50),
+    @Tipo VARCHAR(30),
+    @Localizacao VARCHAR(50),
+    @IdEquipamento INT
+AS
+BEGIN
+    INSERT INTO Sensores (NomeSensor, Tipo, Localizacao, IdEquipamento)
+    VALUES (@Nome, @Tipo, @Localizacao, @IdEquipamento);
+END;
+
+CREATE PROCEDURE InserirLeitura
+    @IdSensor INT,
+    @Valor FLOAT
+AS
+BEGIN
+    OPEN SYMMETRIC KEY ChaveSimetrica
+    DECRYPTION BY CERTIFICATE CertificadoSistema;
+
+    INSERT INTO Leituras (IdSensor, Valor, DataLeitura)
+    VALUES (
+        @IdSensor,
+        EncryptByKey(Key_GUID('ChaveSimetrica'), CAST(@Valor AS VARCHAR)),
+        GETDATE()
+    );
+
+    CLOSE SYMMETRIC KEY ChaveSimetrica;
+END;
+
+INSERT INTO Equipamentos (NomeEquipamento, Status, Localizacao)
+VALUES 
+('Motor A', 'Ativo', 'Fabrica 1'),
+('Esteira B', 'Ativo', 'Fabrica 2');
+
+INSERT INTO Sensores (NomeSensor, Tipo, Localizacao, IdEquipamento)
+VALUES 
+('Temp 1', 'Temperatura', 'Motor A', 1),
+('Pressao 1', 'Pressao', 'Motor A', 1);
+
+OPEN SYMMETRIC KEY ChaveSimetrica
+DECRYPTION BY CERTIFICATE CertificadoSistema;
+
+SELECT 
+    IdSensor,
+    CONVERT(VARCHAR, DecryptByKey(Valor)) AS Valor,
+    DataLeitura
+FROM Leituras;
+
+CLOSE SYMMETRIC KEY ChaveSimetrica;
+
+
+
+
+
+
